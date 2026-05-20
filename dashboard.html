@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NimbusAI — Churn & Retention Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg: #0f1117;
+    --bg2: #161b27;
+    --bg3: #1e2535;
+    --border: rgba(255,255,255,0.08);
+    --text: #e8eaf0;
+    --muted: #7c8494;
+    --hint: #4a5060;
+    --blue: #4f8ef7;
+    --blue-dim: rgba(79,142,247,0.12);
+    --green: #34c78a;
+    --green-dim: rgba(52,199,138,0.12);
+    --red: #f0645a;
+    --red-dim: rgba(240,100,90,0.12);
+    --amber: #f5a623;
+    --amber-dim: rgba(245,166,35,0.12);
+    --sql: #4f8ef7;
+    --mongo: #34c78a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 0;
+  }
+
+  /* ── Header ── */
+  .top-bar {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo-area { display: flex; align-items: center; gap: 12px; }
+  .logo-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+  .logo-text { font-size: 15px; font-weight: 500; letter-spacing: -0.2px; }
+  .logo-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+
+  .header-badges { display: flex; gap: 8px; }
+  .badge {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-family: 'DM Mono', monospace;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+  .badge-sql { background: rgba(79,142,247,0.15); color: #7ab3ff; border: 1px solid rgba(79,142,247,0.25); }
+  .badge-mongo { background: rgba(52,199,138,0.15); color: #6de0ac; border: 1px solid rgba(52,199,138,0.25); }
+  .badge-py { background: rgba(245,166,35,0.15); color: #f7c96a; border: 1px solid rgba(245,166,35,0.25); }
+
+  /* ── Layout ── */
+  .page { max-width: 1280px; margin: 0 auto; padding: 28px 32px; }
+
+  /* ── Filters ── */
+  .filters-bar {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 24px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .filter-label { font-size: 12px; color: var(--muted); }
+  .filter-select {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .filter-select:hover { border-color: rgba(255,255,255,0.2); }
+  .filter-select:focus { border-color: var(--blue); }
+
+  .filter-divider { width: 1px; height: 20px; background: var(--border); }
+
+  /* ── Metric cards ── */
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+  .metric-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    transition: border-color 0.2s;
+  }
+  .metric-card:hover { border-color: rgba(255,255,255,0.15); }
+  .metric-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+  .metric-val { font-size: 26px; font-weight: 600; letter-spacing: -0.5px; color: var(--text); }
+  .metric-sub { font-size: 12px; color: var(--hint); margin-top: 4px; }
+  .metric-change { font-size: 12px; margin-top: 4px; }
+  .change-up { color: var(--red); }
+  .change-down { color: var(--green); }
+
+  /* ── Chart grid ── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .col-span-2 { grid-column: span 2; }
+  .col-span-3 { grid-column: span 3; }
+
+  .chart-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+
+  .chart-header { margin-bottom: 14px; }
+  .chart-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .source-tag {
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+  .tag-sql { background: rgba(79,142,247,0.15); color: #7ab3ff; }
+  .tag-mongo { background: rgba(52,199,138,0.15); color: #6de0ac; }
+  .tag-both { background: rgba(245,166,35,0.15); color: #f7c96a; }
+  .chart-desc { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+  .legend-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+
+  /* ── Recommendations ── */
+  .recs { margin-bottom: 24px; }
+  .recs-title { font-size: 13px; font-weight: 500; color: var(--text); margin-bottom: 12px; }
+  .recs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .rec-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    border-top: 3px solid;
+  }
+  .rec-card.r1 { border-top-color: var(--red); }
+  .rec-card.r2 { border-top-color: var(--amber); }
+  .rec-card.r3 { border-top-color: var(--green); }
+  .rec-num { font-size: 10px; font-family: 'DM Mono', monospace; color: var(--muted); margin-bottom: 6px; }
+  .rec-title { font-size: 13px; font-weight: 500; color: var(--text); margin-bottom: 6px; }
+  .rec-body { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+  /* ── Footer ── */
+  .footer {
+    border-top: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--hint);
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* ── Insight callout ── */
+  .insight {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--red-dim);
+    border: 1px solid rgba(240,100,90,0.2);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    color: var(--red);
+    margin-top: 6px;
+  }
+  .insight.green { background: var(--green-dim); border-color: rgba(52,199,138,0.2); color: var(--green); }
+  .insight.amber { background: var(--amber-dim); border-color: rgba(245,166,35,0.2); color: var(--amber); }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div class="logo-area">
+    <div class="logo-dot"></div>
+    <div>
+      <div class="logo-text">NimbusAI — Churn & Retention Dashboard</div>
+      <div class="logo-sub">RoaDo Data Analyst Challenge · Option A</div>
+    </div>
+  </div>
+  <div class="header-badges">
+    <span class="badge badge-sql">PostgreSQL</span>
+    <span class="badge badge-mongo">MongoDB</span>
+    <span class="badge badge-py">Python</span>
+  </div>
+</div>
+
+<div class="page">
+
+  <!-- Filters -->
+  <div class="filters-bar">
+    <span class="filter-label">Filter by</span>
+    <select class="filter-select" id="tierFilter" onchange="applyFilters()">
+      <option value="all">All plan tiers</option>
+      <option value="free">Free</option>
+      <option value="starter">Starter</option>
+      <option value="professional">Professional</option>
+      <option value="enterprise">Enterprise</option>
+    </select>
+    <select class="filter-select" id="riskFilter" onchange="applyFilters()">
+      <option value="all">All risk segments</option>
+      <option value="high">High Risk</option>
+      <option value="medium">Medium Risk</option>
+      <option value="low">Low Risk</option>
+    </select>
+    <div class="filter-divider"></div>
+    <span class="filter-label">Data: PostgreSQL + MongoDB merged via Python</span>
+  </div>
+
+  <!-- Metric cards -->
+  <div class="metrics" id="metricsGrid">
+    <div class="metric-card">
+      <div class="metric-label">Total customers</div>
+      <div class="metric-val" id="m-total">1,200</div>
+      <div class="metric-sub">across all plan tiers</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Overall churn rate</div>
+      <div class="metric-val" id="m-churn">22.2%</div>
+      <div class="metric-change change-up" id="m-churn-sub">266 customers churned</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Avg MRR (active)</div>
+      <div class="metric-val" id="m-mrr">$34.2</div>
+      <div class="metric-sub">monthly recurring revenue</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">High risk customers</div>
+      <div class="metric-val" id="m-risk">446</div>
+      <div class="metric-change change-up">need immediate action</div>
+    </div>
+  </div>
+
+  <!-- Row 1: Churn by tier + Risk segments -->
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">Churn rate by plan tier <span class="source-tag tag-sql">PostgreSQL</span></div>
+        <div class="chart-desc">Free tier churns most despite $0 revenue — legacy paid customers downgraded</div>
+        <div class="insight">Free tier avg LTV $1,833 — higher than Enterprise</div>
+      </div>
+      <div style="position:relative;height:220px">
+        <canvas id="c1"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">Customer risk segments <span class="source-tag tag-both">SQL + MongoDB</span></div>
+        <div class="chart-desc">Risk score combines billing, tickets, onboarding, and session data</div>
+        <div class="insight amber">80% of customers need attention or intervention</div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#f0645a"></div>High Risk (37.2%)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#f5a623"></div>Medium Risk (42.9%)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#34c78a"></div>Low Risk (19.9%)</div>
+      </div>
+      <div style="position:relative;height:190px">
+        <canvas id="c2"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2: Onboarding funnel full width -->
+  <div class="grid-2" style="grid-template-columns:1fr">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">Onboarding funnel <span class="source-tag tag-mongo">MongoDB</span></div>
+        <div class="chart-desc">Only 24.6% complete full onboarding — biggest dropoff at invite teammate step (44.9%)</div>
+        <div class="insight">Users who skip invite teammate are 2× more likely to churn</div>
+      </div>
+      <div style="position:relative;height:180px">
+        <canvas id="c3"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 3: Feature retention + Monthly churn -->
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">7-day feature retention <span class="source-tag tag-mongo">MongoDB</span></div>
+        <div class="chart-desc">Overall feature retention is dangerously low — under 6% for all features</div>
+        <div class="insight amber">time_tracking stickiest at 5.3%</div>
+      </div>
+      <div style="position:relative;height:260px">
+        <canvas id="c4"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">Monthly churn spikes — enterprise <span class="source-tag tag-sql">PostgreSQL</span></div>
+        <div class="chart-desc">Rolling 3-month average vs actual churn — flagged months exceed 2× rolling avg</div>
+        <div class="insight">March 2024: 133% churn spike detected</div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#f0645a"></div>Actual churn %</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#4f8ef7;border:1px dashed #4f8ef7"></div>3-month rolling avg</div>
+      </div>
+      <div style="position:relative;height:220px">
+        <canvas id="c5"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 4: Tickets vs Churn combined -->
+  <div class="grid-2" style="grid-template-columns:1fr;margin-bottom:24px">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">
+          Support tickets vs churn — combined view
+          <span class="source-tag tag-sql">PostgreSQL</span>
+          <span class="source-tag tag-mongo">MongoDB</span>
+        </div>
+        <div class="chart-desc">Customers with 6+ tickets churn at 3× the rate of low-ticket customers — key early warning signal combining SQL billing data with MongoDB engagement data</div>
+        <div class="insight">This chart merges PostgreSQL (tickets, subscriptions) + MongoDB (sessions, features)</div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#34c78a"></div>Active customers (n=938)</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#f0645a"></div>Churned customers (n=266)</div>
+      </div>
+      <div style="position:relative;height:200px">
+        <canvas id="c6"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recommendations -->
+  <div class="recs">
+    <div class="recs-title">3 actionable recommendations</div>
+    <div class="recs-grid">
+      <div class="rec-card r1">
+        <div class="rec-num">01 / HIGH PRIORITY</div>
+        <div class="rec-title">Fix onboarding dropoff at invite step</div>
+        <div class="rec-body">29% of users never complete first login and 45% drop at invite-teammate. Add automated email nudges at 24h and 72h post-signup. Target: get invite-teammate completion from 24.6% to 40%. Est. impact: 15% reduction in 90-day churn.</div>
+      </div>
+      <div class="rec-card r2">
+        <div class="rec-num">02 / MEDIUM PRIORITY</div>
+        <div class="rec-title">Proactive CSM outreach at 4-ticket threshold</div>
+        <div class="rec-body">Customers raising 4+ tickets in 30 days have a 44.9% higher downgrade rate. Flag these accounts for immediate Customer Success outreach. SyncCloud is the proof case — 4 tickets then downgraded to free losing $14.25/month MRR.</div>
+      </div>
+      <div class="rec-card r3">
+        <div class="rec-num">03 / GROWTH OPPORTUNITY</div>
+        <div class="rec-title">Convert top 20 free-tier power users</div>
+        <div class="rec-body">20 free-tier users identified with engagement scores above 130 — using avg 9 features and 30-min sessions. Customer 181 uses 11/13 features. Personalised upgrade offer targeting time_tracking and api_access (highest retention) could unlock ~$2,000 MRR.</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer">
+  <span>NimbusAI Churn Analysis · RoaDo Data Analyst Challenge · Option A</span>
+  <span>Sources: nimbus_core (PostgreSQL) + nimbus_events (MongoDB) · Merged via Python/pandas</span>
+</div>
+
+<script>
+const CHART_DEFAULTS = {
+  color: '#7c8494',
+  gridColor: 'rgba(255,255,255,0.05)',
+  font: { family: 'DM Sans', size: 11 }
+}
+
+Chart.defaults.color = CHART_DEFAULTS.color
+Chart.defaults.font.family = 'DM Sans'
+
+const charts = {}
+
+function initCharts() {
+
+  charts.c1 = new Chart(document.getElementById('c1'), {
+    type: 'bar',
+    data: {
+      labels: ['Free', 'Starter', 'Professional', 'Enterprise'],
+      datasets: [{
+        data: [27.8, 17.5, 21.7, 25.2],
+        backgroundColor: ['rgba(240,100,90,0.8)', 'rgba(79,142,247,0.5)', 'rgba(79,142,247,0.7)', 'rgba(79,142,247,0.9)'],
+        borderRadius: 6,
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: {
+          beginAtZero: true, max: 35,
+          ticks: { callback: v => v + '%', font: CHART_DEFAULTS.font, color: CHART_DEFAULTS.color },
+          grid: { color: CHART_DEFAULTS.gridColor }
+        },
+        x: { ticks: { font: CHART_DEFAULTS.font, color: CHART_DEFAULTS.color }, grid: { display: false } }
+      }
+    }
+  })
+
+  charts.c2 = new Chart(document.getElementById('c2'), {
+    type: 'doughnut',
+    data: {
+      labels: ['High Risk', 'Medium Risk', 'Low Risk'],
+      datasets: [{
+        data: [446, 515, 239],
+        backgroundColor: ['#f0645a', '#f5a623', '#34c78a'],
+        borderWidth: 3,
+        borderColor: '#161b27'
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      cutout: '60%'
+    }
+  })
+
+  charts.c3 = new Chart(document.getElementById('c3'), {
+    type: 'bar',
+    data: {
+      labels: ['Signup', 'First Login', 'Workspace Created', 'First Project', 'Invite Teammate'],
+      datasets: [{
+        data: [1010, 717, 541, 450, 248],
+        backgroundColor: ['#4f8ef7', '#5b95f5', '#6ea0f2', '#82abee', '#a0bee8'],
+        borderRadius: 4,
+        borderWidth: 0
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` ${ctx.parsed.x.toLocaleString()} users (${(ctx.parsed.x/1010*100).toFixed(1)}%)`
+          }
+        }
+      },
+      scales: {
+        x: {
+          beginAtZero: true, max: 1150,
+          ticks: { font: CHART_DEFAULTS.font, color: CHART_DEFAULTS.color },
+          grid: { color: CHART_DEFAULTS.gridColor }
+        },
+        y: { ticks: { font: CHART_DEFAULTS.font, color: CHART_DEFAULTS.color }, grid: { display: false } }
+      }
+    }
+  })
+
+  charts.c4 = new Chart(document.getElementById('c4'), {
+    type: 'bar',
+    data: {
+      labels: ['time_tracking','api_access','bulk_import','resource_mgmt','guest_access','audit_logs','custom_workflows','ai_task_suggest','gantt_charts','advanced_reports','mobile_app','project_boards','sso_integration'],
+      datasets: [{
+        data: [5.3, 4.2, 3.9, 3.6, 3.4, 3.0, 3.0, 2.7, 2.4, 2.4, 2.2, 1.5, 1.4],
+        backgroundColor: ctx => {
+          const v = ctx.parsed.x
+          if (v >= 4) return '#34c78a'
+          if (v >= 3) return '#f5a623'
+          return '#4f8ef7'
+        },
+        borderRadius: 3,
+        borderWidth: 0
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          beginAtZero: true,
+          ticks: { callback: v => v + '%', font: { ...CHART_DEFAULTS.font, size: 10 }, color: CHART_DEFAULTS.color },
+          grid: { color: CHART_DEFAULTS.gridColor }
+        },
+        y: { ticks: { font: { ...CHART_DEFAULTS.font, size: 10 }, color: CHART_DEFAULTS.color }, grid: { display: false } }
+      }
+    }
+  })
+
+  charts.c5 = new Chart(document.getElementById('c5'), {
+    type: 'line',
+    data: {
+      labels: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+      datasets: [
+        {
+          label: 'Churn %',
+          data: [20, 0, 133, 37.5, 25, 20, 0, 60, 50, 33, 25, 17],
+          borderColor: '#f0645a',
+          backgroundColor: 'rgba(240,100,90,0.08)',
+          borderWidth: 2,
+          pointRadius: ctx => ctx.parsed.y > 50 ? 6 : 3,
+          pointBackgroundColor: ctx => ctx.parsed.y > 50 ? '#f0645a' : '#f0645a',
+          tension: 0.3,
+          fill: true
+        },
+        {
+          label: '3m rolling avg',
+          data: [20, 10, 51, 63.5, 65.2, 27.5, 15, 26.7, 36.7, 47.7, 36, 22.3],
+          borderColor: '#4f8ef7',
+          borderWidth: 1.5,
+          borderDash: [5, 3],
+          pointRadius: 0,
+          tension: 0.3,
+          fill: false
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { callback: v => v + '%', font: CHART_DEFAULTS.font, color: CHART_DEFAULTS.color },
+          grid: { color: CHART_DEFAULTS.gridColor }
+        },
+        x: {
+          ticks: { font: { ...CHART_DEFAULTS.font, size: 10 }, color: CHART_DEFAULTS.color },
+          grid: { display: false }
+        }
+      }
+    }
+  })
+
+  charts.c6 = new Chart(document.getElementById('c6'), {
+    type: 'bar',
+    data: {
+      labels: ['0–2 tickets', '3–4 tickets', '5–6 tickets', '7–8 tickets', '9–10 tickets', '11+ tickets'],
+      datasets: [
+        {
+          label: 'Active',
+          data: [180, 320, 280, 110, 38, 10],
+          backgroundColor: 'rgba(52,199,138,0.7)',
+          borderRadius: 4,
+          borderWidth: 0
+        },
+        {
+          label: 'Churned',
+          data: [12, 52, 88, 72, 28, 14],
+          backgroundColor: 'rgba(240,100,90,0.7)',
+          borderRadius: 4,
+          borderWidth: 0
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          ticks: { font: CHART_DEFAULTS.font, color: CHART_DEFAULTS.color },
+          grid: { display: false }
+        },
+        y: {
+          ticks: { font: CHART_DEFAULTS.font, color: CHART_DEFAULTS.color },
+          grid: { color: CHART_DEFAULTS.gridColor }
+        }
+      }
+    }
+  })
+}
+
+const TIER_DATA = {
+  all:          { total: '1,200', churn: '22.2%', churnSub: '266 churned', mrr: '$34.2', risk: '446' },
+  free:         { total: '200',   churn: '27.8%', churnSub: '56 churned',  mrr: '$0.0',  risk: '89'  },
+  starter:      { total: '327',   churn: '17.5%', churnSub: '57 churned',  mrr: '$14.2', risk: '112' },
+  professional: { total: '282',   churn: '21.7%', churnSub: '61 churned',  mrr: '$44.8', risk: '98'  },
+  enterprise:   { total: '105',   churn: '25.2%', churnSub: '26 churned',  mrr: '$124.5',risk: '47'  }
+}
+
+const CHURN_BY_TIER = {
+  all:          [27.8, 17.5, 21.7, 25.2],
+  free:         [27.8, 0, 0, 0],
+  starter:      [0, 17.5, 0, 0],
+  professional: [0, 0, 21.7, 0],
+  enterprise:   [0, 0, 0, 25.2]
+}
+
+const RISK_SEGMENTS = {
+  all:    [446, 515, 239],
+  high:   [446, 0, 0],
+  medium: [0, 515, 0],
+  low:    [0, 0, 239]
+}
+
+function applyFilters() {
+  const tier = document.getElementById('tierFilter').value
+  const risk = document.getElementById('riskFilter').value
+
+  const td = TIER_DATA[tier] || TIER_DATA.all
+  document.getElementById('m-total').textContent = td.total
+  document.getElementById('m-churn').textContent = td.churn
+  document.getElementById('m-churn-sub').textContent = td.churnSub
+  document.getElementById('m-mrr').textContent = td.mrr
+  document.getElementById('m-risk').textContent = td.risk
+
+  charts.c1.data.datasets[0].data = CHURN_BY_TIER[tier] || CHURN_BY_TIER.all
+  charts.c1.update()
+
+  charts.c2.data.datasets[0].data = RISK_SEGMENTS[risk] || RISK_SEGMENTS.all
+  charts.c2.update()
+}
+
+initCharts()
+</script>
+</body>
+</html>
